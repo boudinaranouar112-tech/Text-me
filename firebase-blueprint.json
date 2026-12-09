@@ -1,0 +1,121 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "status": { "type": "string" },
+        "lastSeen": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email"]
+    },
+    "Chat": {
+      "title": "Chat",
+      "description": "A conversation between users",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "name": { "type": "string", "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 200000 },
+        "createdBy": { "type": "string" },
+        "lastMessage": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string" },
+            "timestamp": { "type": "string", "format": "date-time" },
+            "senderId": { "type": "string" }
+          }
+        },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "type": { "type": "string", "enum": ["individual", "group", "ai"] }
+      },
+      "required": ["id", "participants", "updatedAt", "type"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "A message sent within a chat",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "chatId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "text": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "type": { "type": "string", "enum": ["text", "image", "system", "audio", "file", "video", "sticker"] },
+        "audioURL": { "type": "string" },
+        "imageURL": { "type": "string" },
+        "stickerURL": { "type": "string", "maxLength": 400000 },
+        "videoURL": { "type": "string" },
+        "fileURL": { "type": "string" },
+        "fileName": { "type": "string" },
+        "fileSize": { "type": "number" },
+        "isEdited": { "type": "boolean" }
+      },
+      "required": ["id", "chatId", "senderId", "text", "timestamp", "type"]
+    },
+    "Sticker": {
+      "title": "Sticker",
+      "description": "A user-created custom sticker made from a picture",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "stickerURL": { "type": "string", "maxLength": 400000 },
+        "label": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "stickerURL", "createdAt"]
+    },
+    "Call": {
+      "title": "Call",
+      "description": "A WebRTC call signaling session",
+      "type": "object",
+      "properties": {
+        "callerId": { "type": "string" },
+        "calleeId": { "type": "string" },
+        "type": { "type": "string", "enum": ["audio", "video"] },
+        "status": { "type": "string", "enum": ["ringing", "active", "ended", "rejected", "missed"] },
+        "offer": { "type": "object" },
+        "answer": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callerId", "calleeId", "type", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Public and private user profiles"
+    },
+    "/users/{userId}/stickers/{stickerId}": {
+      "schema": "Sticker",
+      "description": "Custom picture stickers saved by the user"
+    },
+    "/chats/{chatId}": {
+      "schema": "Chat",
+      "description": "Chat session metadata"
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Messages within a specific chat"
+    },
+    "/calls/{callId}": {
+      "schema": "Call",
+      "description": "Active and past call signaling records"
+    },
+    "/calls/{callId}/callerCandidates/{candidateId}": {
+      "schema": { "type": "object" },
+      "description": "WebRTC ICE candidates from the caller"
+    },
+    "/calls/{callId}/calleeCandidates/{candidateId}": {
+      "schema": { "type": "object" },
+      "description": "WebRTC ICE candidates from the callee"
+    }
+  }
+}

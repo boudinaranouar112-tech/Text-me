@@ -1,0 +1,6 @@
+{
+  "name": "Text App",
+  "description": "A high-fidelity real-time messaging application featuring secure chats, real-time updates via Firebase, and an AI-powered chat assistant.",
+  "requestFramePermissions": ["camera", "microphone", "notifications", "clipboard-write", "clipboard-read"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

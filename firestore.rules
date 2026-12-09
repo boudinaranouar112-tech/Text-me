@@ -1,0 +1,136 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Users ---
+    match /users/{userId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn(); // Supported for search by email
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUser(incoming());
+      allow update: if isOwner(userId) && isValidId(userId) && isValidUser(incoming()) && 
+                    incoming().id == existing().id &&
+                    incoming().email == existing().email &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['id', 'name', 'email', 'photoURL', 'status', 'lastSeen', 'updatedAt']);
+      
+      function isValidUser(data) {
+        return data.id == userId &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+               data.email is string && data.email.size() > 0 &&
+               (data.get('status', '') is string && data.get('status', '').size() <= 200) &&
+               (data.get('photoURL', '') is string) &&
+               (data.get('lastSeen', request.time) is timestamp || data.get('lastSeen', request.time) == request.time) &&
+               (data.get('updatedAt', request.time) is timestamp || data.get('updatedAt', request.time) == request.time);
+      }
+
+      // --- Custom Stickers ---
+      match /stickers/{stickerId} {
+        allow get: if isOwner(userId) && isValidId(stickerId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(stickerId) && isValidSticker(incoming());
+        allow delete: if isOwner(userId) && isValidId(stickerId);
+
+        function isValidSticker(data) {
+          return data.keys().hasAll(['id', 'ownerId', 'stickerURL', 'createdAt']) &&
+                 data.keys().hasOnly(['id', 'ownerId', 'stickerURL', 'label', 'createdAt']) &&
+                 data.id == stickerId &&
+                 data.ownerId == request.auth.uid &&
+                 data.stickerURL is string && data.stickerURL.size() > 0 && data.stickerURL.size() <= 400000 &&
+                 data.get('label', '') is string && data.get('label', '').size() <= 50 &&
+                 data.createdAt == request.time;
+        }
+      }
+    }
+
+    // --- Chats ---
+    match /chats/{chatId} {
+      allow get: if isSignedIn() && request.auth.uid in resource.data.participants;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+      allow create: if isSignedIn() && isValidId(chatId) && isValidChat(incoming()) &&
+                    request.auth.uid in incoming().participants &&
+                    (incoming().type != 'group' || incoming().get('createdBy', '') == request.auth.uid);
+      allow update: if isSignedIn() && isValidChat(incoming()) &&
+                    incoming().type == existing().type &&
+                    incoming().get('createdBy', '') == existing().get('createdBy', '') &&
+                    request.auth.uid in existing().participants && (
+                      incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updatedAt']) ||
+                      (existing().type == 'group' && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoURL', 'updatedAt'])) ||
+                      (existing().type == 'group' && incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'lastMessage', 'updatedAt']))
+                    );
+      allow delete: if isSignedIn() && existing().type == 'group' &&
+                    request.auth.uid in existing().participants &&
+                    existing().participants.size() <= 1;
+      
+      function isValidChat(data) {
+        return data.participants is list && data.participants.size() >= 1 && data.participants.size() <= 50 &&
+               data.type in ['individual', 'group', 'ai'] &&
+               data.updatedAt == request.time &&
+               (data.type != 'group' || (data.get('name', '') is string && data.get('name', '').size() >= 1 && data.get('name', '').size() <= 80)) &&
+               (data.get('photoURL', '') is string && data.get('photoURL', '').size() <= 200000) &&
+               (data.get('createdBy', '') is string && data.get('createdBy', '').size() <= 128);
+      }
+
+      // --- Messages ---
+      match /messages/{messageId} {
+        allow read: if isSignedIn() && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+        allow create: if isSignedIn() && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants && isValidMessage(incoming());
+        allow update: if isSignedIn() && request.auth.uid == existing().senderId && 
+                      incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt', 'isEdited']);
+        allow delete: if isSignedIn() && request.auth.uid == existing().senderId;
+        
+        function isValidMessage(data) {
+          return data.chatId == chatId &&
+                 data.text is string && data.text.size() > 0 && data.text.size() <= 1000000 && // Allowing large text for base64 images if not using storage yet
+                 data.timestamp == request.time &&
+                 data.type in ['text', 'image', 'system', 'audio', 'file', 'video', 'sticker'] &&
+                 (data.get('audioURL', '') is string) &&
+                 (data.get('imageURL', '') is string) &&
+                 (data.get('stickerURL', '') is string && data.get('stickerURL', '').size() <= 400000) &&
+                 (data.get('fileURL', '') is string) &&
+                 (data.get('videoURL', '') is string) &&
+                 (data.get('fileName', '') is string) &&
+                 (data.get('fileSize', 0) is int || data.get('fileSize', 0) is float);
+        }
+      }
+    }
+
+    // --- Calls ---
+    match /calls/{callId} {
+      allow get: if isSignedIn() && (request.auth.uid == resource.data.callerId || request.auth.uid == resource.data.calleeId);
+      allow list: if isSignedIn() && (request.auth.uid == resource.data.callerId || request.auth.uid == resource.data.calleeId);
+      allow create: if isSignedIn() && request.auth.uid == incoming().callerId;
+      allow update: if isSignedIn() && (request.auth.uid == resource.data.callerId || request.auth.uid == resource.data.calleeId);
+
+      match /callerCandidates/{candidateId} {
+        allow read, write: if isSignedIn() && (request.auth.uid == get(/databases/$(database)/documents/calls/$(callId)).data.callerId || request.auth.uid == get(/databases/$(database)/documents/calls/$(callId)).data.calleeId);
+      }
+      match /calleeCandidates/{candidateId} {
+        allow read, write: if isSignedIn() && (request.auth.uid == get(/databases/$(database)/documents/calls/$(callId)).data.callerId || request.auth.uid == get(/databases/$(database)/documents/calls/$(callId)).data.calleeId);
+      }
+    }
+  }
+}
